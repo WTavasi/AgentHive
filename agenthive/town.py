@@ -1,4 +1,8 @@
-"""The town the agents live in: a grid with a handful of places.
+"""The town the agents live in: a round island with a plaza and six places around it.
+
+The dashboard draws the hash ring around the island, so everything here has to
+fit inside a circle. static/assets/sim.js has a copy of this layout for the
+hosted demo; tests/test_browser_town.py checks the two match.
 
 Each place restores some needs. Agents walk to whichever place fixes the need
 they are lowest on, which is enough to make the town look busy and to put
@@ -8,8 +12,8 @@ agents next to each other so they start conversations.
 import random
 from dataclasses import dataclass, field
 
-WIDTH = 64
-HEIGHT = 40
+WIDTH = 56
+HEIGHT = 56
 
 
 @dataclass(frozen=True)
@@ -37,13 +41,13 @@ class Place:
 
 
 PLACES = [
-    Place("cafe", "Byte Café", "☕", 4, 4, 12, 8, {"social": 6, "hunger": 4}, "oat lattes and gossip"),
-    Place("library", "Library", "📚", 26, 3, 12, 9, {"curiosity": 7}, "quiet, mostly"),
-    Place("lab", "Lab", "🧪", 48, 4, 12, 9, {"curiosity": 5, "energy": -1}, "where the GPUs hum"),
-    Place("plaza", "Plaza", "⛲", 24, 16, 16, 9, {"social": 7}, "the middle of everything"),
-    Place("market", "Market", "🛒", 4, 26, 13, 9, {"hunger": 8}, "fresh dumplings"),
-    Place("park", "Park", "🌳", 47, 25, 13, 11, {"energy": 5, "social": 2}, "naps under the oak"),
-    Place("homes", "Homes", "🏠", 25, 30, 14, 8, {"energy": 8}, "everyone sleeps here"),
+    Place("library", "Library", "📚", 22, 6, 12, 9, {"curiosity": 7}, "quiet, mostly"),
+    Place("lab", "Lab", "🧪", 37, 15, 12, 9, {"curiosity": 5, "energy": -1}, "where the GPUs hum"),
+    Place("park", "Park", "🌳", 37, 32, 12, 10, {"energy": 5, "social": 2}, "naps under the oak"),
+    Place("homes", "Old Town", "🏠", 21, 41, 14, 9, {"energy": 8}, "everyone sleeps here"),
+    Place("market", "Market", "🛒", 7, 32, 12, 9, {"hunger": 8}, "fresh dumplings"),
+    Place("cafe", "Byte Café", "☕", 7, 15, 12, 9, {"social": 6, "hunger": 4}, "oat lattes and gossip"),
+    Place("plaza", "Plaza", "⛲", 21, 23, 14, 11, {"social": 7}, "the middle of everything"),
 ]
 PLACES_BY_ID = {p.id: p for p in PLACES}
 NEEDS = ("energy", "hunger", "social", "curiosity")

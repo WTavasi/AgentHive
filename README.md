@@ -1,45 +1,74 @@
 # AgentHive
 
-**A town of AI agents whose memories live inside Kubernetes pods, with a
-consistent hashing load balancer deciding which pod holds each agent.**
+**A small town of agents whose memories live on servers picked by a consistent
+hash ring. Crash a server and see who forgets.**
 
-![The AgentHive dashboard: agents on the town map colored by the pod holding them, the hash ring, and the pods panel](docs/agenthive.png)
+![Crashing the server hive-1: its agents turn grey, the ring around the town changes, and lines show each lost agent being restored on another server](docs/crash.gif)
 
-## What is it?
+Each person in the town is an agent, and its memories sit in the RAM of exactly
+one server. The colored ring around the island decides which. In the recording,
+`hive-1` crashes. Its agents turn grey, the other servers take over its parts of
+the ring, and its agents come back from their last snapshots, missing a few seconds.
 
-AgentHive is a small simulated town. Dozens of agents walk between the café,
-the library, the lab and the park, get hungry and tired, start conversations
-with whoever is nearby, remember what was said, and make friends. You can
-click any agent to read its memories or talk to it.
+**Contents:** [Try it](#try-it-in-a-minute) ·
+[What it shows](#what-it-shows) ·
+[Architecture](#architecture) ·
+[Run it](#run-it) ·
+[How it works](#how-it-works) ·
+[The hash ring](#the-engine-the-consistent-hashing-load-balancer) ·
+[API](#api) ·
+[Configuration](#configuration) ·
+[Tests](#tests)
 
-The interesting part is **where those memories live**. There is no central
-database holding the agents while they run. Each agent lives in the memory
-(RAM) of exactly one server, called a *hive pod*. A town of 48 agents on 3 pods
-means each pod is running about 16 of them.
+## Try it in a minute
 
-That raises the question every real distributed system has to answer:
-**which pod should hold which agent, and what happens when pods come and go?**
+This runs the whole town in your browser. It needs only Python, with nothing to install:
 
-AgentHive answers it with the **consistent hash ring** from this repository's
-load balancer (`lb/hash_ring.py`). The router hashes each agent's ID onto the
-ring and the agent lives on whichever pod owns that point. When you add a pod,
-drain one, crash one, or let Kubernetes autoscale, the ring changes and some
-agents have to move. The dashboard shows you every move as it happens: who
-moved, how they got there, and what they forgot on the way.
+```bash
+git clone https://github.com/WTavasi/AgentHive.git
+cd AgentHive
+python3 -m http.server 8000 -d agenthive/static
+```
 
-### Why consistent hashing matters here
+Open http://localhost:8000 and crash something. To run it on real processes,
+containers or Kubernetes pods, see [Run it](#run-it).
 
-The simple way to spread agents over pods is `hash(agent_id) % number_of_pods`.
-It works until the number of pods changes. Then almost every agent's answer
-changes and nearly the whole town has to pack up and move.
+## What it shows
 
-With a consistent hash ring, a pod joining or leaving only affects the agents
-on its own part of the ring, roughly 1 in N. In a measured run, when one of 3
-pods crashed, the ring moved **31%** of agents; `% N` would have moved **73%**.
-The dashboard's *Last rebalance* panel shows this comparison after every change.
+Many systems keep state on the server that handles it: a chat's cache on a GPU, a
+game room, a rate-limit counter. Each request has to reach the server holding its
+state, and servers keep joining, leaving and crashing. So **which server should
+hold what, and what has to move when the servers change?**
 
-This is the same problem real systems solve when nodes hold state and requests
-carry a stable key:
+The simple answer is `hash(id) % number_of_servers`. It works until that number
+changes, and then most IDs point somewhere new. On a consistent hash ring, a
+server joining or leaving only affects its own stretches of the ring, roughly
+1 in N of the agents. In one measured run, when one of 3 pods crashed:
+
+| Placement | Agents that had to move |
+|---|---|
+| Consistent hash ring | **31%** |
+| `hash(id) % N` | **73%** |
+
+The page shows this comparison for your own town after every change.
+
+![An open agent, Ada: her memories and a reply on the left, and on the map a line from her to her point on the ring and clockwise to the server holding her](docs/agent.png)
+
+Things to try:
+
+- **Click an agent** to read its memories, talk to it, and trace the line from it to
+  its point on the ring, then clockwise to the server that holds it.
+- **Add a server.** About 1/N of the agents are handed over to it live.
+- **Drain a server.** It hands its agents over before it leaves, and nobody forgets anything.
+- **Crash a server.** Its agents are restored from snapshots, and they notice: "The
+  last 7 ticks of my life are a blur." When it returns under the same name, it gets
+  the same places on the ring and the same agents go home to it.
+- **Autoscale** (Kubernetes only). Send a crowd of visitors, and pods are added while
+  traffic keeps flowing.
+
+Agents talk using templates by default. They can use [a real model](#give-the-agents-a-real-brain) instead.
+
+The same pattern in other systems:
 
 | System | Stable key | State held on the node |
 |---|---|---|
@@ -50,79 +79,69 @@ carry a stable key:
 | Dynamo, Cassandra, Riak | partition key | the data itself |
 | **AgentHive** | **agent ID** | **the agent's memories, mood, friendships** |
 
-## What you can do
+## Architecture
 
-- **Watch the town.** Each dot is an agent, colored by the pod holding its
-  memory. A dashed line between two talking agents means the conversation
-  crossed pods: the message went through the router, which used the ring to
-  find the listener.
-- **Read an agent's mind.** Click a dot to see its memories, friends, needs,
-  and every pod it has lived on and how it got there (`born`, `handoff`,
-  `restored`). Talk to it; the reply comes from whichever pod owns it.
-- **Add a pod.** About 1/N of the agents are handed over to it live, with
-  nothing forgotten.
-- **Drain a pod.** A graceful exit. The pod stops taking agents and the router
-  moves each one to its new owner over HTTP.
-- **Crash a pod.** No warning. Its agents turn grey, then reappear on their new
-  owners, restored from their last Redis snapshot and missing a few seconds of
-  memories. They notice ("The last 7 ticks of my life are a blur"). When the
-  pod comes back under the same name, it takes the same slots on the ring and
-  its old agents return to it.
-- **Autoscale.** Turn on the Kubernetes autoscaler and send a crowd of
-  visitors. CPU rises, pods are added, the ring changes, and agents move while
-  traffic keeps flowing.
-
-## How it fits together
-
-```
-                 browser (dashboard, visitors)
-                            │  WebSocket + REST
-                            ▼
-                ┌──────────────────────────┐   watches pods / scales StatefulSet
-                │          router          │◄──────────────── Kubernetes API
-                │ hash ring · reconciler   │
-                └──────────────────────────┘
-          owner(agent_id) │        ▲ agent-to-agent messages are routed
-                          ▼        │ through the ring too
-      ┌───────────┐  ┌───────────┐  ┌───────────┐  ┌───────────┐
-      │  hive-0   │  │  hive-1   │  │  hive-2   │  │  hive-3   │   StatefulSet
-      │ 14 agents │  │ 12 agents │  │ 11 agents │  │ 11 agents │   (HPA scales it)
-      │  in RAM   │  │  in RAM   │  │  in RAM   │  │  in RAM   │
-      └─────┬─────┘  └─────┬─────┘  └─────┬─────┘  └─────┬─────┘
-            └──── snapshots, ownership leases, events ───┘
-                               Redis
+```mermaid
+flowchart TB
+    browser["Browser: town, controls, visitors"]
+    k8s["Process manager, Docker or Kubernetes API"]
+    subgraph router["Router"]
+        ring["Hash ring"]
+        rec["Reconciler"]
+    end
+    subgraph pods["Hive pods, agents held in RAM"]
+        h0["hive-0"]
+        h1["hive-1"]
+        h2["hive-2"]
+    end
+    redis[("Redis: snapshots, owners, events")]
+    browser <-->|"WebSocket and REST"| router
+    k8s <-->|"list, add, remove pods"| router
+    router -->|"requests go to the agent's owner"| pods
+    pods -->|"messages to other agents"| router
+    pods <--> redis
+    router <--> redis
 ```
 
 | Part | What it does | Built with |
 |---|---|---|
-| **Hash ring** (the engine) | Maps every agent ID to a pod | `lb/hash_ring.py`, the consistent hashing load balancer |
-| **Router** | Routes requests and agent-to-agent messages, watches pods, moves agents when the ring changes, serves the dashboard | FastAPI, httpx, WebSockets |
-| **Hive pods** | Run their agents every tick, snapshot them to Redis, hand them over on request | FastAPI, uvicorn |
+| **Hash ring** | Maps every agent ID to a pod | [`lb/hash_ring.py`](lb/hash_ring.py), from the load balancer this project grew out of |
+| **Router** | Routes requests and messages, watches pods, moves agents when the ring changes, serves the page | FastAPI, httpx, WebSockets |
+| **Hive pods** | Run their agents every tick, snapshot them, hand them over on request | FastAPI, uvicorn |
 | **Redis** | Snapshots, ownership records, the event feed | Redis |
-| **Platform** | Runs the pods as local processes, Docker containers, or Kubernetes pods | Docker, Docker Compose, kind, StatefulSet, HPA, PodDisruptionBudget, RBAC |
-| **Observability** | Agents per pod, moves, memories lost, routing latency | Prometheus metrics |
-| **Agent brains** | Templates by default; optionally a real model | Claude API or Ollama |
+| **Platform** | Runs pods as local processes, Docker containers or Kubernetes pods | Docker Compose, kind, StatefulSet, HPA, PodDisruptionBudget, RBAC |
+| **Metrics** | Agents per pod, moves, memories lost, routing latency | Prometheus |
+| **Page** | The town, ring and controls, with no build step | HTML, CSS, Canvas, JavaScript modules |
 
 ## Run it
 
-Needs Python 3.11+ and Redis on `localhost:6379`
-(`brew install redis && redis-server`, or `make -C agenthive redis` to run one in Docker).
+| | Servers are | You need |
+|---|---|---|
+| [In the browser](#try-it-in-a-minute) | simulated in the tab | Python, or any static file server |
+| [Local processes](#local-processes) | processes on your machine | Python 3.11+, Redis |
+| [Docker Compose](#docker-compose) | containers | Docker |
+| [Kubernetes](#kubernetes-with-kind) | pods in a StatefulSet | Docker, [kind](https://kind.sigs.k8s.io/), kubectl |
 
-### 1. Local processes (fastest)
+Run these from the repository root. The last three serve the page at http://localhost:8080.
+
+### Local processes
+
+Start Redis on `localhost:6379` first (`brew install redis && redis-server`, or
+`make -C agenthive redis` to run it in Docker). Then:
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
+python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
 python -m agenthive.router          # starts 3 hive pods as child processes
 ```
 
-Open http://localhost:8080. In a second terminal, send some visitors:
+In a second terminal, with the same environment active, send some visitors:
 
 ```bash
 python -m agenthive.visitors --router http://localhost:8080 --rps 30
 ```
 
-### 2. Docker Compose
+### Docker Compose
 
 ```bash
 docker compose -f agenthive/docker-compose.yml up --build
@@ -131,23 +150,30 @@ docker compose -f agenthive/docker-compose.yml up --build
 The router starts each hive pod as its own container through the Docker socket,
 so Add, Drain and Crash create, stop and kill real containers.
 
-### 3. Kubernetes with kind
-
-Needs Docker, [kind](https://kind.sigs.k8s.io/) and kubectl.
+### Kubernetes with kind
 
 ```bash
 cd agenthive
-make kind-up            # 3-node cluster, Redis, hive StatefulSet, router → http://localhost:8080
+make kind-up            # 3-node cluster, Redis, hive StatefulSet, router
 make metrics-server     # once, for the autoscaler
-make autoscale          # HPA: 3–8 hive pods on CPU
+make autoscale          # 3 to 8 hive pods, based on CPU
 make visitors           # a crowd of visitors in the cluster; watch pods get added
 make chaos              # optional: delete a random hive pod every 20 s
 make kind-down          # delete the cluster when you're done
 ```
 
+### Host the browser version
+
+A static host can't run long-lived pods, so there the page simulates the cluster
+([`sim.js`](agenthive/static/assets/sim.js)) with a JavaScript port of the ring. Served
+by the router, the same page connects to the real pods.
+
+[`vercel.json`](vercel.json) is ready for this: import the repository at
+[vercel.com/new](https://vercel.com/new) and keep the default settings.
+
 ### Give the agents a real brain
 
-By default agents talk with templates (free, instant, deterministic). To use a model:
+By default agents talk with templates (free and instant). To use a model:
 
 ```bash
 BRAIN=claude ANTHROPIC_API_KEY=... python -m agenthive.router      # local
@@ -183,8 +209,8 @@ duplicate copies all fix themselves on the next pass.
 
 **Fencing.** Before giving an agent to a new pod, the router writes its owner
 to Redis (`hive:owner:<id>`). Every tick, each pod checks the owners of its
-agents and drops any it no longer owns, so two pods never run or snapshot the
-same agent, even after a network split.
+agents and drops any it no longer owns. A pod that was cut off from the router
+stops running agents that have since moved elsewhere.
 
 **Graceful shutdown in Kubernetes.** On scale-down the hive pod's `preStop`
 hook calls `/internal/drain?wait=15`. The pod fails its readiness probe, saves
@@ -192,6 +218,24 @@ every agent, and waits while the router (which drops terminating pods from the
 ring as soon as `deletionTimestamp` is set) pulls its agents off live. Only
 then does Kubernetes send SIGTERM. Even a bare SIGTERM still flushes
 snapshots, so only a hard kill loses memories.
+
+```mermaid
+sequenceDiagram
+    participant R as Router
+    participant A as hive-1 (crashes)
+    participant B as hive-2 (next on the ring)
+    participant S as Redis
+    A->>S: snapshot each agent every 10 ticks
+    Note over A: killed with no warning
+    R->>A: ready?
+    A--xR: no answer
+    Note over R: take hive-1 off the ring
+    R->>S: new owner of its agents
+    R->>B: restore these agents
+    B->>S: read their last snapshots
+    Note over B: agents wake up missing a few ticks
+    Note over A,B: hive-1 returns under the same name and its agents are handed back live
+```
 
 **Requests during a move.** While a rebalance is running, routed requests wait,
 and they retry if an agent is caught between pods. In a local stress test
@@ -227,6 +271,7 @@ functions: **[docs/load-balancer.md](docs/load-balancer.md)**.
 ## Project layout
 
 ```
+vercel.json          hosts agenthive/static as a website
 agenthive/           AgentHive
   ring.py            the hash ring, keyed by agent ID (wraps lb/hash_ring.py)
   router.py          routing, reconciler, dashboard API and WebSocket
@@ -236,9 +281,9 @@ agenthive/           AgentHive
   agent.py, town.py  the agents and the town they live in
   brains.py          how agents talk: templates, Claude or Ollama
   visitors.py        load generator
-  static/            the dashboard
+  static/            the website and dashboard (plain HTML, CSS and JavaScript)
   k8s/               manifests for kind (StatefulSet, router, Redis, HPA, add-ons)
-  tests/             cluster and unit tests
+  tests/             cluster, unit and browser-version tests
   Dockerfile, docker-compose.yml, Makefile, kind-config.yaml
 lb/                  the consistent hashing load balancer (the engine)
   hash_ring.py       the consistent hash ring
@@ -283,6 +328,10 @@ and `/agents/{id}`, `/agents/{id}/message`, `/agents/{id}/chat`.
 | `SNAPSHOT_EVERY` | `10` | hive: ticks between snapshots (lower = less lost in a crash) |
 | `THINK_MS` | `15` | hive: CPU spent per visitor chat, so the autoscaler has something to react to |
 | `BRAIN` | `rules` | hive: `rules`, `claude`, `ollama` |
+| `LLM_SHARE` | `0.15` | hive: share of agent small talk sent to the model |
+| `LLM_CONCURRENCY` | `4` | hive: model calls in flight per pod |
+| `CLAUDE_MODEL` | `claude-opus-5-5` | hive, with `BRAIN=claude` |
+| `OLLAMA_URL`, `OLLAMA_MODEL` | `http://ollama:11434`, `llama3.2:1b` | hive, with `BRAIN=ollama` |
 
 ## Tests
 
@@ -290,13 +339,18 @@ and `/agents/{id}`, `/agents/{id}/message`, `/agents/{id}/chat`.
 python -m pytest
 ```
 
-This runs all 53 tests: 18 for AgentHive and 35 for the load balancer. The
-AgentHive cluster tests run a router and several hive pods in one process
-(in-memory HTTP, fakeredis) and check that placement matches the ring, adding a
-pod moves fewer agents than `hash % N` and loses nothing, crashed pods' agents
-come back from snapshots, draining pods hand over live, restarted pods get their
-agents back, fencing drops agents a pod no longer owns, and a restarted router
-changes nothing. Nothing needs Docker, and the whole suite takes a few seconds.
+All 56 tests run in a few seconds without Docker or Redis: 21 for AgentHive and 35
+for the load balancer.
+
+- **Cluster tests** run a router and several hive pods in one process. They check
+  that agents land where the ring says, that adding or draining a pod loses nothing,
+  that crashed agents come back from snapshots, and that pods drop agents they no
+  longer own.
+- **Browser tests** check that the JavaScript ring and town match the Python ones, and
+  that the simulated cluster settles after crashes, drains and additions. They need
+  Node and are skipped without it.
+
+The Docker Compose and Kubernetes setups are not covered by the automated tests.
 
 ## Ideas for next steps
 

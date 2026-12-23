@@ -38,6 +38,11 @@ MAX_MEMORIES = 40
 MAX_HOMES = 20
 
 
+def with_article(words: str) -> str:
+    """'an upbeat poet', 'a jazz drummer', 'an ML researcher'."""
+    return ("an " if words[0].lower() in "aeiou" or words.startswith(("ML ", "SRE ")) else "a ") + words
+
+
 @dataclass
 class Agent:
     id: str
@@ -72,7 +77,7 @@ class Agent:
 
     @property
     def persona(self) -> str:
-        return f"a {self.trait} {self.role} who can't stop talking about {', '.join(self.interests)}"
+        return f"{with_article(f'{self.trait} {self.role}')} who can't stop talking about {', '.join(self.interests)}"
 
     @property
     def mood(self) -> str:
