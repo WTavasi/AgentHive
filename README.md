@@ -3,6 +3,8 @@
 **A small town of agents whose memories live on servers picked by a consistent
 hash ring. Crash a server and see who forgets.**
 
+**[Open the live town](https://agenthive-static.vercel.app/)**
+
 ![Crashing the server hive-1: its agents turn grey, the ring around the town changes, and lines show each lost agent being restored on another server](docs/crash.gif)
 
 Each person in the town is an agent, and its memories sit in the RAM of exactly
@@ -22,7 +24,8 @@ the ring, and its agents come back from their last snapshots, missing a few seco
 
 ## Try it in a minute
 
-This runs the whole town in your browser. It needs only Python, with nothing to install:
+Open the [live site](https://agenthive-static.vercel.app/) and crash something. The whole town runs in your
+browser. To run the same page from a copy of the code, you only need Python:
 
 ```bash
 git clone https://github.com/WTavasi/AgentHive.git
@@ -30,8 +33,8 @@ cd AgentHive
 python3 -m http.server 8000 -d agenthive/static
 ```
 
-Open http://localhost:8000 and crash something. To run it on real processes,
-containers or Kubernetes pods, see [Run it](#run-it).
+Then open http://localhost:8000. To run it on real processes, containers or
+Kubernetes pods, see [Run it](#run-it).
 
 ## What it shows
 
@@ -117,7 +120,7 @@ flowchart TB
 
 | | Servers are | You need |
 |---|---|---|
-| [In the browser](#try-it-in-a-minute) | simulated in the tab | Python, or any static file server |
+| [In the browser](#try-it-in-a-minute) | simulated in the tab | Just the [live site](https://agenthive-static.vercel.app/) |
 | [Local processes](#local-processes) | processes on your machine | Python 3.11+, Redis |
 | [Docker Compose](#docker-compose) | containers | Docker |
 | [Kubernetes](#kubernetes-with-kind) | pods in a StatefulSet | Docker, [kind](https://kind.sigs.k8s.io/), kubectl |
@@ -168,8 +171,10 @@ A static host can't run long-lived pods, so there the page simulates the cluster
 ([`sim.js`](agenthive/static/assets/sim.js)) with a JavaScript port of the ring. Served
 by the router, the same page connects to the real pods.
 
-[`vercel.json`](vercel.json) is ready for this: import the repository at
-[vercel.com/new](https://vercel.com/new) and keep the default settings.
+To host your own on Vercel, import the repository at [vercel.com/new](https://vercel.com/new),
+set **Root Directory** to `agenthive/static` and **Application Preset** to **Other**. Leave
+the rest alone. Without the root directory, Vercel tries to deploy the Python apps instead.
+Security headers are set in [`vercel.json`](agenthive/static/vercel.json).
 
 ### Give the agents a real brain
 
@@ -271,7 +276,6 @@ functions: **[docs/load-balancer.md](docs/load-balancer.md)**.
 ## Project layout
 
 ```
-vercel.json          hosts agenthive/static as a website
 agenthive/           AgentHive
   ring.py            the hash ring, keyed by agent ID (wraps lb/hash_ring.py)
   router.py          routing, reconciler, dashboard API and WebSocket
@@ -281,7 +285,7 @@ agenthive/           AgentHive
   agent.py, town.py  the agents and the town they live in
   brains.py          how agents talk: templates, Claude or Ollama
   visitors.py        load generator
-  static/            the website and dashboard (plain HTML, CSS and JavaScript)
+  static/            the website and dashboard, plus its Vercel settings
   k8s/               manifests for kind (StatefulSet, router, Redis, HPA, add-ons)
   tests/             cluster, unit and browser-version tests
   Dockerfile, docker-compose.yml, Makefile, kind-config.yaml

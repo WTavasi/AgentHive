@@ -152,7 +152,7 @@ $("pause").onclick = () => setPaused(!paused);
 
 function showTheme() {
   const night = document.documentElement.dataset.theme === "night";
-  $("theme").textContent = night ? "Switch to day" : "Switch to night";
+  $("theme").textContent = night ? "Day view" : "Night view";
   document.querySelector('meta[name="theme-color"]').content = night ? "#12293d" : "#bfe1e6";
 }
 $("theme").onclick = () => {
