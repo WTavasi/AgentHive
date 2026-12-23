@@ -44,6 +44,7 @@ button:disabled { opacity: .45; cursor: default; }
 .top { display: flex; align-items: center; gap: 1.5rem; max-width: 1360px; margin: 0 auto; padding: 1rem clamp(1rem, 3vw, 2.5rem) 0; }
 .brand { display: flex; align-items: center; gap: .55rem; font: 700 1.375rem/1 var(--display); text-decoration: none; margin-right: auto; }
 .top nav { display: flex; gap: 1.5rem; }
+.top a, .top button { white-space: nowrap; }
 
 /* ---------- the town and its controls ---------- */
 .stage { max-width: 1360px; margin: 0 auto; padding: 0 clamp(1rem, 3vw, 2.5rem) 2.5rem; display: grid; column-gap: clamp(1.5rem, 4vw, 4rem);
@@ -148,9 +149,12 @@ pre { background: var(--ink); color: var(--sheet); padding: 1.1rem 1.3rem; borde
   .map { margin-top: .5rem; min-width: 0; }
   .controls, .outcome { max-width: none; }
 }
-@media (max-width: 620px) {
+@media (max-width: 720px) {
   .top { gap: .75rem; }
   .top nav a:not(:last-child) { display: none; }
+  .top button.quiet { padding: 0; }
+}
+@media (max-width: 620px) {
   .map { width: calc(100% + 1.25rem); margin-inline: -.625rem; }
   .feed li { grid-template-columns: 1fr; }
   .grids { grid-template-columns: 1fr; }
