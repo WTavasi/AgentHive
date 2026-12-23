@@ -3,7 +3,7 @@
 **A town of AI agents whose memories live inside Kubernetes pods, with a
 consistent hashing load balancer deciding which pod holds each agent.**
 
-![The AgentHive dashboard: agents on the town map colored by the pod holding them, the hash ring, and the pods panel](docs/agenthive.png)
+![AgentHive: a round island town with agents walking about, the hash ring drawn around it, and a list of servers to add, drain or crash](docs/agenthive.png)
 
 ## What is it?
 
@@ -36,7 +36,7 @@ changes and nearly the whole town has to pack up and move.
 With a consistent hash ring, a pod joining or leaving only affects the agents
 on its own part of the ring, roughly 1 in N. In a measured run, when one of 3
 pods crashed, the ring moved **31%** of agents; `% N` would have moved **73%**.
-The dashboard's *Last rebalance* panel shows this comparison after every change.
+The dashboard shows this comparison after every change.
 
 This is the same problem real systems solve when nodes hold state and requests
 carry a stable key:
@@ -52,11 +52,11 @@ carry a stable key:
 
 ## What you can do
 
-- **Watch the town.** Each dot is an agent, colored by the pod holding its
+- **Watch the town.** Each person is an agent, colored by the pod holding its
   memory. A dashed line between two talking agents means the conversation
   crossed pods: the message went through the router, which used the ring to
   find the listener.
-- **Read an agent's mind.** Click a dot to see its memories, friends, needs,
+- **Read an agent's mind.** Click an agent to see its memories, friends, needs,
   and every pod it has lived on and how it got there (`born`, `handoff`,
   `restored`). Talk to it; the reply comes from whichever pod owns it.
 - **Add a pod.** About 1/N of the agents are handed over to it live, with
@@ -102,6 +102,25 @@ carry a stable key:
 | **Platform** | Runs the pods as local processes, Docker containers, or Kubernetes pods | Docker, Docker Compose, kind, StatefulSet, HPA, PodDisruptionBudget, RBAC |
 | **Observability** | Agents per pod, moves, memories lost, routing latency | Prometheus metrics |
 | **Agent brains** | Templates by default; optionally a real model | Claude API or Ollama |
+
+## The website
+
+The page has two modes, and looks the same in both:
+
+- **Served by the router**, it shows the real pods over a WebSocket. This is what
+  you get from every option under [Run it](#run-it).
+- **Hosted as a static site**, it simulates the cluster in the browser
+  (`agenthive/static/assets/sim.js`), because a static host cannot run long-lived pods.
+  The ring there is a JavaScript port of `lb/hash_ring.py`, and the tests check
+  that both place every key on the same pod.
+
+`vercel.json` is set up for the static version: import the repository on
+[Vercel](https://vercel.com/new) and deploy with the default settings. There is
+no build step. To preview it locally:
+
+```bash
+python -m http.server 8000 -d agenthive/static
+```
 
 ## Run it
 
@@ -227,6 +246,7 @@ functions: **[docs/load-balancer.md](docs/load-balancer.md)**.
 ## Project layout
 
 ```
+vercel.json          hosts agenthive/static as a website
 agenthive/           AgentHive
   ring.py            the hash ring, keyed by agent ID (wraps lb/hash_ring.py)
   router.py          routing, reconciler, dashboard API and WebSocket
@@ -236,7 +256,7 @@ agenthive/           AgentHive
   agent.py, town.py  the agents and the town they live in
   brains.py          how agents talk: templates, Claude or Ollama
   visitors.py        load generator
-  static/            the dashboard
+  static/            the website and dashboard (plain HTML, CSS and JavaScript)
   k8s/               manifests for kind (StatefulSet, router, Redis, HPA, add-ons)
   tests/             cluster and unit tests
   Dockerfile, docker-compose.yml, Makefile, kind-config.yaml
@@ -290,7 +310,8 @@ and `/agents/{id}`, `/agents/{id}/message`, `/agents/{id}/chat`.
 python -m pytest
 ```
 
-This runs all 53 tests: 18 for AgentHive and 35 for the load balancer. The
+This runs all 56 tests: 21 for AgentHive and 35 for the load balancer. Three of
+them check the browser version and are skipped if Node is not installed. The
 AgentHive cluster tests run a router and several hive pods in one process
 (in-memory HTTP, fakeredis) and check that placement matches the ring, adding a
 pod moves fewer agents than `hash % N` and loses nothing, crashed pods' agents

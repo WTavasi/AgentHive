@@ -17,7 +17,7 @@ import random
 
 import httpx
 
-from .agent import Agent
+from .agent import Agent, with_article
 
 log = logging.getLogger("hive.brain")
 
@@ -59,7 +59,7 @@ class RuleBrain:
         if score <= -3 or agent.mood == "frazzled":
             return r.choice(["Mm-hm.", f"Not now, {from_name}.", "I'm going to pretend I didn't hear that."])
         options = [f"Ha, that reminds me of {mine}.",
-                   f"Honestly, {from_name}, as a {agent.role} I have opinions.",
+                   f"Honestly, {from_name}, as {with_article(agent.role)} I have opinions.",
                    f"Wild. Did I ever tell you about {mine}?",
                    f"Totally. The {place} is the best spot for this conversation."]
         recent = self._recent(agent)

@@ -29,7 +29,8 @@ from pathlib import Path
 
 import httpx
 from fastapi import Body, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, Histogram, generate_latest
 
 from . import membership, store
@@ -419,10 +420,15 @@ def create_app(router: Router, background: bool = True) -> FastAPI:
 
     app = FastAPI(title="AgentHive router", lifespan=lifespan)
     app.state.router = router
+    app.mount("/assets", StaticFiles(directory=STATIC / "assets"), name="assets")
 
     @app.get("/")
     async def index():
-        return FileResponse(STATIC / "index.html")
+        # On its own (for example on Vercel) the page simulates the cluster in the browser.
+        # Served from here, it is told to use this router's WebSocket and API instead.
+        page = (STATIC / "index.html").read_text(encoding="utf-8")
+        return HTMLResponse(page.replace('name="agenthive-source" content="browser"',
+                                         'name="agenthive-source" content="router"'))
 
     @app.get("/healthz")
     async def healthz():
@@ -457,7 +463,7 @@ def create_app(router: Router, background: bool = True) -> FastAPI:
             await router.provider.crash(name)
         except LookupError as exc:
             raise HTTPException(404, str(exc))
-        await router.emit("crash", f"💥 {name} crashed! Its agents will be restored from their last snapshot",
+        await router.emit("crash", f"{name} crashed. Its agents will come back from their last snapshot",
                           pod=name)
         return {"pod": name}
 
@@ -491,7 +497,8 @@ def create_app(router: Router, background: bool = True) -> FastAPI:
             return data
         name = router.roster.get(agent_id, {}).get("name", agent_id)
         await router.emit("visitor", f"{visitor} → {name}: \"{text}\" — \"{data['reply']}\"",
-                          agent=agent_id, pod=pod)
+                          agent=agent_id, pod=pod, from_name=visitor, to_name=name, said=text,
+                          reply=data["reply"])
         return data
 
     @app.post("/agents/{agent_id}/message")
@@ -504,7 +511,8 @@ def create_app(router: Router, background: bool = True) -> FastAPI:
         to_name = router.roster.get(agent_id, {}).get("name", agent_id)
         await router.emit("chat", f"{body.get('from_name')} → {to_name}: \"{body.get('text')}\" — \"{data['reply']}\"",
                           src=body.get("from_id"), dst=agent_id, from_pod=body.get("from_pod"), to_pod=pod,
-                          cross=cross)
+                          cross=cross, from_name=body.get("from_name"), to_name=to_name,
+                          said=body.get("text"), reply=data["reply"])
         return data
 
     @app.websocket("/ws")
